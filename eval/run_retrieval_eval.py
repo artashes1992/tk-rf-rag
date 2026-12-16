@@ -71,7 +71,12 @@ def print_table(title: str, questions: list[dict], retrievers: dict[str, Retriev
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--questions", type=Path, default=HERE / "questions.jsonl")
-    parser.add_argument("--split", action="append", help="report only this split (repeatable)")
+    parser.add_argument(
+        "--split",
+        action="append",
+        choices=["dev", "test", "holdout"],
+        help="report only this split (repeatable)",
+    )
     parser.add_argument(
         "--min-hit5", type=float, help="fail if the final setup scores lower on all questions"
     )

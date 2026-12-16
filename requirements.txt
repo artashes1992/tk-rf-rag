@@ -1,5 +1,0 @@
-# Runtime dependencies for the Vercel deployment (pyproject.toml is the source of truth).
-anthropic>=2.22,<3
-fastapi>=0.115
-pydantic>=2.7
-snowballstemmer>=2.2
