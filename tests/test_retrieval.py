@@ -1,4 +1,4 @@
-from tk_rag.retrieval import EXPANSION_WEIGHT, article_refs, expand_query
+from tk_rag.retrieval import EXPANSION_WEIGHT, article_refs, expand_query, rewrite_question
 from tk_rag.text import tokenize
 
 
@@ -34,3 +34,23 @@ def test_lay_words_add_formal_terms_with_lower_weight():
     assert weights[formal] == EXPANSION_WEIGHT
     assert weights[tokenize("уволили")[0]] == 1.0
     assert expand_query("меня уволили", expand=False).get(formal) is None
+
+
+def test_rewrite_turns_lay_phrases_into_the_codes_wording():
+    assert "без сохранения заработной платы" in rewrite_question("Можно ли взять отпуск за свой счет?")
+    assert "восемнадцати лет" in rewrite_question("Отпуск у работников младше 18 лет")
+    assert "заключение трудового договора" in rewrite_question(
+        "Какие документы нужны при устройстве на работу?"
+    )
+
+
+def test_rewrite_drops_question_words_but_keeps_meaningful_ones():
+    tokens = rewrite_question("Какие права есть, когда не платят?").split()
+    assert "какие" not in tokens and "когда" not in tokens
+    assert "не" in tokens
+
+
+def test_rewrite_is_switchable(retriever):
+    assert expand_query("отпуск за свой счет", rewrite=False).get("сохранен") is None
+    top3 = [hit.article.number for hit in retriever.search("Можно ли взять отпуск за свой счет?", top_k=3)]
+    assert "128" in top3

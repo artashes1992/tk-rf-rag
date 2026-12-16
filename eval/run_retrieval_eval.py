@@ -2,8 +2,9 @@
 
 For each question the expected articles were checked against the text of the
 Code. A question counts as found at k if any expected article is in the top k.
-Prints hit@1, hit@3, hit@5 and MRR@10 for three retriever setups, so the effect
-of each step is visible.
+Prints hit@1, hit@3, hit@5 and MRR@10 for four retriever setups, so the effect
+of each step is visible. The last one adds the rewrite rules written from the
+dev misses of the first run (REWRITES and QUESTION_WORDS_RE in retrieval.py).
 
 The questions come in three splits:
   dev      ids 1-83, odd. Retrieval changes are tuned on its misses only.
@@ -25,11 +26,12 @@ from tk_rag.retrieval import Retriever
 
 HERE = Path(__file__).resolve().parent
 SETUPS = {
-    "BM25, только текст": {"expand": False, "title_weight": 1},
-    "+ вес заголовка статьи": {"expand": False, "title_weight": 3},
-    "+ бытовые слова → термины кодекса": {"expand": True, "title_weight": 3},
+    "BM25, только текст": {"expand": False, "rewrite": False, "title_weight": 1},
+    "+ вес заголовка статьи": {"expand": False, "rewrite": False, "title_weight": 3},
+    "+ бытовые слова → термины кодекса": {"expand": True, "rewrite": False, "title_weight": 3},
+    "+ правила по промахам dev": {"expand": True, "rewrite": True, "title_weight": 3},
 }
-FINAL = "+ бытовые слова → термины кодекса"
+FINAL = "+ правила по промахам dev"
 
 
 def load_questions(path: Path) -> list[dict]:

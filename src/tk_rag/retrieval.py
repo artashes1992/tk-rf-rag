@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .bm25 import BM25
@@ -49,6 +50,37 @@ LAY_TERMS: list[tuple[re.Pattern[str], str]] = [
 EXPANSION_WEIGHT = 0.5
 TITLE_WEIGHT = 3
 
+# Added after the first eval run, from the dev questions it missed (eval/questions.jsonl).
+# Question words say what kind of answer is wanted, not what it is about, yet
+# "какие" stems to "как" and outweighs the words that matter.
+QUESTION_WORDS_RE = re.compile(
+    r"\b(?:как(?:ой|ая|ое|ие|ого|ом|ому|им|их|ими)|когда|куда|где|сколько|можно|нужно|кто|почему|зачем)\b"
+)
+AGE_WORDS = {"14": "четырнадцати", "15": "пятнадцати", "16": "шестнадцати", "18": "восемнадцати"}
+# Unlike LAY_TERMS these replace the words: "за свой счет" has nothing to match
+# in the Code, and "устройство" there means a device. Each rule comes from a dev miss.
+REWRITES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
+    (re.compile(p), repl)
+    for p, repl in [
+        (r"\bустр[оа]\w*\s+на\s+работу", "заключение трудового договора"),
+        (r"\bприем\w*\s+на\s+работу", r"\g<0> заключение трудового договора"),
+        (r"\bна\s+двух\s+работах|\bдве\s+работы|\bвтор\w*\s+работ\w*", "по совместительству"),
+        (r"\bперев(?:ест|ед|ел)\w*", "перевод"),
+        (r"\bмедосмотр\w*", "медицинский осмотр"),
+        # The Code itself says "отстранить от работы (не допускать к работе)".
+        (r"\bне\s+допуска\w*\s+к\s+работе", r"\g<0> отстранение от работы"),
+        (r"\bпьян\w*", "в состоянии алкогольного опьянения"),
+        (r"\bночью\b", "в ночное время"),
+        (r"\bзастав\w*", "привлечение"),
+        (r"\bза\s+сво\w*\s+счет\w*", "без сохранения заработной платы"),
+        (r"\bинфляц\w*", "индексация рост потребительских цен"),
+        (r"\b(?:за)?плат(?:ят|ит|ить|ил|или)\b", "оплата оплачивается"),
+        # The Code writes ages in words: "до восемнадцати лет".
+        (r"\b(14|15|16|18)(?=\s*(?:-?(?:ти|и|ми))?\s+лет)", lambda m: AGE_WORDS[m.group(1)]),
+        (r"\bкуда\s+(?:обра[тщ]|жал|пожал)\w*", "защита трудовых прав"),
+    ]
+]
+
 
 @dataclass(frozen=True)
 class Hit:
@@ -62,7 +94,16 @@ def article_refs(question: str) -> list[str]:
     return [m.group(1) for m in ARTICLE_REF_RE.finditer(question)]
 
 
-def expand_query(question: str, expand: bool = True) -> Counter[str]:
+def rewrite_question(question: str) -> str:
+    text = normalize(question)
+    for pattern, repl in REWRITES:
+        text = pattern.sub(repl, text)
+    return QUESTION_WORDS_RE.sub(" ", text)
+
+
+def expand_query(question: str, expand: bool = True, rewrite: bool = True) -> Counter[str]:
+    if rewrite:
+        question = rewrite_question(question)
     weights: Counter[str] = Counter()
     for token in tokenize(question):
         weights[token] += 1.0
@@ -77,9 +118,12 @@ def expand_query(question: str, expand: bool = True) -> Counter[str]:
 
 
 class Retriever:
-    def __init__(self, corpus: Corpus, expand: bool = True, title_weight: int = TITLE_WEIGHT) -> None:
+    def __init__(
+        self, corpus: Corpus, expand: bool = True, rewrite: bool = True, title_weight: int = TITLE_WEIGHT
+    ) -> None:
         self.corpus = corpus
         self.expand = expand
+        self.rewrite = rewrite
         self.articles = [a for a in corpus.articles if not a.repealed]
         self.bm25 = BM25(
             tokenize(a.title) * title_weight + tokenize(a.chapter) + tokenize(a.text) for a in self.articles
@@ -94,7 +138,7 @@ class Retriever:
                 seen.add(article.number)
                 hits.append(Hit(article, float("inf"), article.paragraphs[:passages], "reference"))
 
-        query = expand_query(question, self.expand)
+        query = expand_query(question, self.expand, self.rewrite)
         for index, score in self.bm25.top(query, top_k + len(seen)):
             article = self.articles[index]
             if article.number in seen:

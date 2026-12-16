@@ -19,4 +19,4 @@ jobs:
       - run: ruff format --check .
       - run: pytest -q
       - name: Retrieval eval (no API key needed)
-        run: python eval/run_retrieval_eval.py --min-hit5 0.5
+        run: python eval/run_retrieval_eval.py --min-hit5 0.80
