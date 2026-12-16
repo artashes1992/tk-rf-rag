@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Трудовой кодекс РФ: поиск по статьям и ответы с цитатами</title>
+<meta name="description" content="Поиск по Трудовому кодексу РФ на обычном языке: находит нужные статьи и абзацы. Калькуляторы отпускных, сверхурочных и компенсации за задержку зарплаты.">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #5d6673; --line: #e2e6eb;
+    --accent: #1f5fbf; --accent-soft: #e8f0fc; --mark: #fff1b8; --ok: #1a7f45; --warn: #b4540a;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --card: #191d23; --text: #e6e9ee; --muted: #9aa4b2; --line: #2a3039;
+      --accent: #7fb0ff; --accent-soft: #1d2a3d; --mark: #5a4b12; --ok: #52c785; --warn: #f0a35b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .sub a, footer a, .card a { color: var(--accent); }
+  form.ask { display: flex; gap: 10px; }
+  .ask input {
+    flex: 1; min-width: 0; padding: 13px 14px; font: inherit; color: var(--text);
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .ask input:focus, .calc input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    padding: 12px 20px; font: inherit; font-weight: 600; border: 0; border-radius: var(--radius);
+    background: var(--accent); color: #fff; cursor: pointer;
+  }
+  @media (prefers-color-scheme: dark) { button { color: #0d1520; } }
+  button:disabled { opacity: .6; cursor: progress; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+  .chip {
+    padding: 6px 12px; font-size: 14px; font-weight: 500; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .status { color: var(--muted); font-size: 14px; margin: 18px 0 8px; min-height: 1.5em; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; margin: 12px 0;
+  }
+  .card h3 { font-size: 17px; margin: 0 0 2px; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  .card p { margin: 8px 0; }
+  .card .links { font-size: 14px; display: flex; gap: 16px; margin-top: 8px; }
+  .linklike { background: none; color: var(--accent); padding: 0; font-weight: 400; font-size: 14px; text-decoration: underline; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .answer { border-left: 4px solid var(--accent); }
+  .quote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
+  .ok { color: var(--ok); font-weight: 600; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .full p { font-size: 15px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+  .tab { background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 500; padding: 8px 14px; }
+  .tab[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { .tab[aria-selected="true"] { color: #0d1520; } }
+  .calc .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .calc label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .calc input {
+    padding: 9px 10px; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  .calc button { margin-top: 14px; }
+  .result { font-size: 22px; font-weight: 700; margin: 14px 0 4px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 40px; border-top: 1px solid var(--line); padding-top: 16px; }
+  @media (max-width: 560px) { form.ask { flex-direction: column; } h1 { font-size: 23px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Трудовой кодекс РФ: найти статью по вопросу</h1>
+  <p class="sub" id="sub">Спросите обычными словами, сервис найдёт статьи и абзацы, где об этом сказано.</p>
+
+  <form class="ask" id="ask-form">
+    <input id="q" name="q" maxlength="1000" autocomplete="off" required
+           placeholder="Например: за сколько дней предупреждать об увольнении?">
+    <button id="ask-btn" type="submit">Найти</button>
+  </form>
+  <div class="chips" id="chips"></div>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <div id="results"></div>
+
+  <h2>Калькуляторы по формулам кодекса</h2>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="card calc" id="calc"></div>
+
+  <footer>
+    Это справка по тексту закона, а не юридическая консультация: на ответ могут влиять трудовой договор,
+    локальные акты и судебная практика. Текст кодекса: <span id="edition">КонсультантПлюс</span>.
+    Исходный код и замеры качества поиска:
+    <a href="https://github.com/artashes1992/tk-rf-rag">github.com/artashes1992/tk-rf-rag</a>.
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const EXAMPLES = [
+  "За сколько дней предупреждать об увольнении?",
+  "Сколько дней отпуска положено в году?",
+  "Как оплачивается переработка?",
+  "Можно ли уволить беременную?",
+  "Что будет работодателю за задержку зарплаты?",
+  "Сколько длится испытательный срок?",
+];
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const child of children.flat()) {
+    if (child == null) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(child));
+  }
+  return node;
+}
+
+// Highlight words that start like the words of the question (a rough stand-in for stemming).
+function stems(query) {
+  return [...new Set((query.toLowerCase().replace(/ё/g, "е").match(/[а-яa-z0-9]{4,}/g) || [])
+    .map((w) => w.slice(0, Math.max(4, Math.min(6, w.length - 2)))))];
+}
+function highlight(text, prefixes) {
+  const parts = text.split(/([А-Яа-яЁёA-Za-z0-9]+)/);
+  return parts.map((part) => {
+    const low = part.toLowerCase().replace(/ё/g, "е");
+    return prefixes.some((p) => low.startsWith(p)) ? el("mark", {}, part) : part;
+  });
+}
+
+function articleCard(a, prefixes) {
+  const full = el("div", { class: "full" });
+  const toggle = el("button", { class: "linklike", type: "button", onclick: async () => {
+    if (full.childElementCount) { full.replaceChildren(); toggle.textContent = "Весь текст статьи"; return; }
+    const res = await fetch(`/api/articles/${encodeURIComponent(a.number)}`);
+    const body = await res.json();
+    full.replaceChildren(...body.paragraphs.map((p) => el("p", {}, highlight(p, prefixes))));
+    toggle.textContent = "Свернуть";
+  } }, "Весь текст статьи");
+  return el("div", { class: "card" },
+    el("h3", {}, `Статья ${a.number}. ${a.title}`),
+    el("div", { class: "meta" }, a.matched_by === "reference" ? `${a.chapter} · статья названа в вопросе` : a.chapter),
+    a.passages.map((p) => el("p", {}, highlight(p, prefixes))),
+    full,
+    el("div", { class: "links" }, toggle, el("a", { href: a.url, target: "_blank", rel: "noopener" }, "Источник")),
+  );
+}
+
+function answerCard(body) {
+  const cites = (body.citations || []).map((c) => el("div", { class: "quote" },
+    el("p", {}, `«${c.quote}»`),
+    el("div", { class: "meta" },
+      c.status === "verified" ? el("span", { class: "ok" }, "✓ цитата есть в тексте ") : el("span", { class: "warn" }, "⚠ цитата не найдена в тексте "),
+      `ст. ${c.article} ТК РФ`)));
+  const warnings = (body.warnings || []).map((w) => el("p", { class: "warn" }, `⚠ ${w}`));
+  return el("div", { class: "card answer" },
+    el("div", { class: "meta" }, `Ответ модели ${body.model || "Claude"} · инструментов вызвано: ${(body.tool_calls || []).length}`),
+    el("p", {}, body.answer), cites, warnings);
+}
+
+async function ask(question) {
+  $("q").value = question;
+  $("ask-btn").disabled = true;
+  $("status").textContent = "Ищу…";
+  $("results").replaceChildren();
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail && body.detail[0] ? body.detail[0].msg : body.detail || res.statusText);
+    const prefixes = stems(question);
+    const cards = [];
+    if (body.mode === "claude") cards.push(answerCard(body));
+    if (body.articles.length) cards.push(...body.articles.map((a) => articleCard(a, prefixes)));
+    $("status").textContent = body.articles.length
+      ? (body.note || "Найденные статьи:")
+      : "Ничего не нашлось. Попробуйте сформулировать иначе.";
+    $("results").replaceChildren(...cards);
+  } catch (err) {
+    $("status").textContent = `Ошибка: ${err.message}`;
+  } finally {
+    $("ask-btn").disabled = false;
+  }
+}
+
+$("ask-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("q").value.trim()); });
+$("chips").append(...EXAMPLES.map((q) => el("button", { class: "chip", type: "button", onclick: () => ask(q) }, q)));
+
+fetch("/api/health").then((r) => r.json()).then((h) => {
+  const mode = h.mode === "claude" ? "ответы Claude с проверкой цитат" : "поиск по статьям, без генерации текста";
+  $("sub").textContent = `Спросите обычными словами, сервис найдёт статьи и абзацы, где об этом сказано. ` +
+    `Редакция от ${h.edition}, ${h.articles} статей. Режим: ${mode}.`;
+  $("edition").textContent = `КонсультантПлюс, редакция от ${h.edition}`;
+}).catch(() => {});
+
+// Calculators
+const today = new Date().toISOString().slice(0, 10);
+const CALCS = [
+  { id: "salary-delay", name: "Задержка зарплаты", article: "236",
+    hint: "Минимальная компенсация: 1/150 ключевой ставки ЦБ от долга за каждый день задержки. " +
+      "Если ставка менялась, посчитайте каждый период отдельно и сложите.",
+    fields: [["amount", "Сумма долга, ₽", "number", 50000],
+             ["key_rate_percent", "Ключевая ставка ЦБ, %", "number", "", "действующая, см. cbr.ru"],
+             ["due_date", "Срок выплаты", "date", "2026-03-10"], ["paid_date", "Дата выплаты", "date", today]],
+    body: (f) => ({ amount: +f.amount, key_rate_percent: +f.key_rate_percent, due_date: f.due_date, paid_date: f.paid_date }) },
+  { id: "vacation-pay", name: "Отпускные", article: "139",
+    hint: "Если все 12 месяцев отработаны полностью: заработок / 12 / 29,3 × дни отпуска.",
+    fields: [["earnings_12m", "Зарплата за 12 месяцев, ₽", "number", 600000], ["vacation_days", "Дней отпуска", "number", 14]],
+    body: (f) => ({ earnings_12m: +f.earnings_12m, vacation_days: +f.vacation_days, full_months: 12, partial_months: [] }) },
+  { id: "overtime", name: "Сверхурочные", article: "152",
+    hint: "В пределах 120 часов в год: первые 2 часа в день — не меньше чем ×1,5, дальше — ×2; " +
+      "со 121-го часа в году — каждый час ×2. Ставка — с компенсационными и стимулирующими выплатами.",
+    fields: [["hourly_rate", "Часовая ставка, ₽", "number", 500], ["hours", "Часы по дням через пробел", "text", "3 1"],
+             ["before", "Сверхурочных часов в этом году до этих дней", "number", 0]],
+    body: (f) => ({ hourly_rate: +f.hourly_rate, overtime_hours_before: +f.before,
+                    overtime_hours_by_day: f.hours.split(/[;\s]+/).filter(Boolean).map((h) => +h.replace(",", ".")) }) },
+];
+
+function showCalc(calc) {
+  for (const tab of $("tabs").children) tab.setAttribute("aria-selected", tab.dataset.id === calc.id);
+  const out = el("div");
+  const inputs = calc.fields.map(([name, label, type, value, placeholder]) =>
+    el("label", {}, label, el("input", { name, type, value, step: "any", required: "", ...(placeholder ? { placeholder } : {}) })));
+  const form = el("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    const res = await fetch(`/api/calc/${calc.id}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calc.body(values)),
+    });
+    const body = await res.json();
+    if (!res.ok) { out.replaceChildren(el("p", { class: "warn" }, typeof body.detail === "string" ? body.detail : "Проверьте поля.")); return; }
+    out.replaceChildren(
+      el("div", { class: "result" }, `${body.result.toLocaleString("ru-RU", { minimumFractionDigits: 2 })} ₽`),
+      el("div", { class: "meta" }, `${body.formula} · ст. ${body.article} ТК РФ`),
+      body.details.note ? el("p", { class: "meta" }, body.details.note) : null);
+  } }, el("div", { class: "grid" }, inputs), el("button", { type: "submit" }, "Посчитать"));
+  $("calc").replaceChildren(el("p", { class: "meta" }, `${calc.hint} Ст. ${calc.article} ТК РФ.`), form, out);
+}
+
+$("tabs").append(...CALCS.map((c) => {
+  const tab = el("button", { class: "tab", type: "button", role: "tab", onclick: () => showCalc(c) }, c.name);
+  tab.dataset.id = c.id;
+  return tab;
+}));
+showCalc(CALCS[0]);
+</script>
+</body>
+</html>

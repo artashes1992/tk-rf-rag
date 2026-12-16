@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tk-rag"
+version = "0.1.0"
+description = "Search and Claude-powered answers over the Russian Labor Code, with every quote checked against the text"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+  "anthropic>=2.22,<3",
+  "fastapi>=0.115",
+  "pydantic>=2.7",
+  "snowballstemmer>=2.2",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["httpx2", "pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tk_rag = ["data/*.jsonl", "data/*.json", "static/*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
