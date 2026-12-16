@@ -9,19 +9,21 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from collections import defaultdict, deque
+from collections.abc import Collection
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, calculators
 from .corpus import Corpus
-from .retrieval import Hit, Retriever
+from .retrieval import Hit, Retriever, term_spans
 from .tools import DelayInput, OvertimeInput, VacationInput
 
 log = logging.getLogger("tk_rag.api")
@@ -36,9 +38,18 @@ app = FastAPI(
 )
 
 
+_build_lock = threading.Lock()
+
+
 @lru_cache(maxsize=1)
-def get_retriever() -> Retriever:
+def _build_retriever() -> Retriever:
     return Retriever(Corpus.load())
+
+
+def get_retriever() -> Retriever:
+    # The page sends its first requests in parallel; the index is built once.
+    with _build_lock:
+        return _build_retriever()
 
 
 @lru_cache(maxsize=1)
@@ -61,7 +72,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=1000)
 
 
-def hit_json(hit: Hit) -> dict:
+def hit_json(hit: Hit, terms: Collection[str]) -> dict:
     a = hit.article
     return {
         "number": a.number,
@@ -69,6 +80,7 @@ def hit_json(hit: Hit) -> dict:
         "chapter": a.chapter,
         "section": a.section,
         "passages": hit.passages,
+        "highlights": [term_spans(p, terms) for p in hit.passages],
         "score": None if hit.matched_by == "reference" else hit.score,
         "matched_by": hit.matched_by,
         "url": a.url,
@@ -117,15 +129,20 @@ def health() -> dict:
 
 @app.post("/api/search")
 def search(body: SearchRequest) -> dict:
-    hits = get_retriever().search(body.query, top_k=body.top_k)
-    return {"query": body.query, "results": [hit_json(h) for h in hits]}
+    retriever = get_retriever()
+    terms = retriever.query_terms(body.query)
+    hits = retriever.search(body.query, top_k=body.top_k)
+    return {"query": body.query, "terms": sorted(terms), "results": [hit_json(h, terms) for h in hits]}
 
 
 @app.get("/api/articles/{number}")
-def article(number: str) -> dict:
-    a = get_retriever().corpus.get(number)
+def article(number: str, q: str | None = Query(None, max_length=1000)) -> dict:
+    """The full article. With q, the words found by that question are marked in highlights."""
+    retriever = get_retriever()
+    a = retriever.corpus.get(number)
     if a is None:
         raise HTTPException(404, f"Статьи {number} в ТК РФ нет")
+    terms = retriever.query_terms(q) if q else ()
     return {
         "number": a.number,
         "title": a.title,
@@ -133,6 +150,7 @@ def article(number: str) -> dict:
         "section": a.section,
         "chapter": a.chapter,
         "paragraphs": a.paragraphs,
+        "highlights": [term_spans(p, terms) for p in a.paragraphs],
         "repealed": a.repealed,
         "url": a.url,
     }
@@ -140,8 +158,9 @@ def article(number: str) -> dict:
 
 @app.post("/api/ask")
 def ask(body: AskRequest, request: Request) -> dict:
-    hits = get_retriever().search(body.question, top_k=3)
-    found = [hit_json(h) for h in hits]
+    retriever = get_retriever()
+    terms = retriever.query_terms(body.question)
+    found = [hit_json(h, terms) for h in retriever.search(body.question, top_k=3)]
     if not llm_enabled():
         return {
             "mode": "search",

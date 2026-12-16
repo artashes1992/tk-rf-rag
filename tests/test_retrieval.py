@@ -1,4 +1,4 @@
-from tk_rag.retrieval import EXPANSION_WEIGHT, article_refs, expand_query, rewrite_question
+from tk_rag.retrieval import EXPANSION_WEIGHT, article_refs, expand_query, rewrite_question, term_spans
 from tk_rag.text import tokenize
 
 
@@ -54,3 +54,9 @@ def test_rewrite_is_switchable(retriever):
     assert expand_query("отпуск за свой счет", rewrite=False).get("сохранен") is None
     top3 = [hit.article.number for hit in retriever.search("Можно ли взять отпуск за свой счет?", top_k=3)]
     assert "128" in top3
+
+
+def test_term_spans_mark_words_by_stem_and_skip_stop_words():
+    text = "Работа в ночное время — с 22 часов до 6 часов."
+    spans = term_spans(text, set(tokenize("ночное время")) | {"в"})
+    assert [text[a:b] for a, b in spans] == ["ночное", "время"]

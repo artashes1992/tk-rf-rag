@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from .bm25 import BM25
 from .corpus import Article, Corpus
-from .text import normalize, tokenize
+from .text import STOP_WORDS, TOKEN_RE, normalize, stem, tokenize
 
 # "ст. 80", "статья 81", "статьи 22.1", "ст.142"
 ARTICLE_REF_RE = re.compile(r"\bст(?:атья|атьи|атье|атью|атьей|\.)?\s*(\d+(?:\.\d+)*)", re.IGNORECASE)
@@ -94,6 +94,18 @@ def article_refs(question: str) -> list[str]:
     return [m.group(1) for m in ARTICLE_REF_RE.finditer(question)]
 
 
+def term_spans(text: str, terms: Collection[str]) -> list[list[int]]:
+    """Character spans of the words in text whose stems are query terms, for highlighting."""
+    norm = normalize(text)
+    if len(norm) != len(text):  # lower() changed the length, the offsets would be off
+        return []
+    return [
+        list(m.span())
+        for m in TOKEN_RE.finditer(norm)
+        if m.group() not in STOP_WORDS and stem(m.group()) in terms
+    ]
+
+
 def rewrite_question(question: str) -> str:
     text = normalize(question)
     for pattern, repl in REWRITES:
@@ -129,6 +141,10 @@ class Retriever:
             tokenize(a.title) * title_weight + tokenize(a.chapter) + tokenize(a.text) for a in self.articles
         )
 
+    def query_terms(self, question: str) -> Counter[str]:
+        """Stems the question is searched by, with their weights."""
+        return expand_query(question, self.expand, self.rewrite)
+
     def search(self, question: str, top_k: int = 5, passages: int = 2) -> list[Hit]:
         hits: list[Hit] = []
         seen: set[str] = set()
@@ -138,7 +154,7 @@ class Retriever:
                 seen.add(article.number)
                 hits.append(Hit(article, float("inf"), article.paragraphs[:passages], "reference"))
 
-        query = expand_query(question, self.expand, self.rewrite)
+        query = self.query_terms(question)
         for index, score in self.bm25.top(query, top_k + len(seen)):
             article = self.articles[index]
             if article.number in seen:

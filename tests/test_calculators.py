@@ -62,3 +62,9 @@ def test_vacation_pay_names_the_regulation_only_for_incomplete_months():
 def test_overtime_rejects_empty_hours():
     with pytest.raises(ValueError):
         calc.overtime_pay(500, [])
+
+
+def test_formula_shows_numbers_the_russian_way():
+    result = calc.salary_delay_compensation(50000, 16, date(2026, 10, 15), date(2026, 11, 15))
+    assert result.formula == "50\u00a0000 × 16% × 1/150 × 31 дн."
+    assert calc.vacation_pay(600000, 14, 12, []).formula == "600\u00a0000 / 351,6 × 14 дн."

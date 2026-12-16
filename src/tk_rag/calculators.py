@@ -40,6 +40,11 @@ def _dec(value: float | int | str) -> Decimal:
     return Decimal(str(value))
 
 
+def _num(value: float | Decimal) -> str:
+    """A number the Russian way for the formula line: 50 000, 16, 351,6 (no-break space)."""
+    return f"{Decimal(str(value)).normalize():,f}".replace(",", "\u00a0").replace(".", ",")
+
+
 def salary_delay_compensation(
     amount: float, key_rate_percent: float, due_date: date, paid_date: date
 ) -> CalcResult:
@@ -49,17 +54,17 @@ def salary_delay_compensation(
     which is exactly ``paid_date - due_date``.
     """
     if amount <= 0:
-        raise ValueError("amount must be positive")
+        raise ValueError("Сумма задолженности должна быть больше нуля")
     if key_rate_percent <= 0:
-        raise ValueError("key_rate_percent must be positive")
+        raise ValueError("Ключевая ставка должна быть больше нуля")
     days = (paid_date - due_date).days
     if days <= 0:
-        raise ValueError("paid_date must be after due_date")
+        raise ValueError("День выплаты должен быть позже установленного срока")
     value = _dec(amount) * _dec(key_rate_percent) / 100 / 150 * days
     return CalcResult(
         article="236",
         result=_money(value),
-        formula=f"{amount} × {key_rate_percent}% × 1/150 × {days} дн.",
+        formula=f"{_num(amount)} × {_num(key_rate_percent)}% × 1/150 × {days} дн.",
         details={
             "days": days,
             "note": "Это минимальный размер. Если ключевая ставка менялась, "
@@ -84,22 +89,23 @@ def vacation_pay(
     """
     partial_months = partial_months or []
     if earnings_12m <= 0 or vacation_days <= 0:
-        raise ValueError("earnings_12m and vacation_days must be positive")
+        raise ValueError("Заработок и число дней отпуска должны быть больше нуля")
     if not 0 <= full_months <= 12 or full_months + len(partial_months) > 12:
-        raise ValueError("full and partial months must add up to at most 12")
+        raise ValueError("Полных и неполных месяцев вместе не может быть больше 12")
     divisor = AVERAGE_MONTH_DAYS * full_months
     for month_days, worked in partial_months:
         if not 0 < worked <= month_days <= 31:
-            raise ValueError("each partial month needs 0 < days worked <= days in month <= 31")
+            raise ValueError("В неполном месяце отработано от 1 дня до числа дней в месяце (не больше 31)")
         divisor += AVERAGE_MONTH_DAYS / month_days * worked
     if divisor == 0:
-        raise ValueError("no worked time in the 12-month period")
+        raise ValueError("В расчетном периоде нет отработанного времени")
     daily = _dec(earnings_12m) / divisor
     pay = daily * vacation_days
+    shown_divisor = _num(divisor.quantize(Decimal("0.001")))
     return CalcResult(
         article="139",
         result=_money(pay),
-        formula=f"{earnings_12m} / {divisor.quantize(Decimal('0.001'))} × {vacation_days} дн.",
+        formula=f"{_num(earnings_12m)} / {shown_divisor} × {_num(vacation_days)} дн.",
         details={
             "average_daily_earnings": _money(daily),
             "divisor_days": float(divisor.quantize(Decimal("0.001"))),
@@ -126,11 +132,11 @@ def overtime_pay(
     these days: it decides where the 121st hour falls. Days are taken in order.
     """
     if hourly_rate <= 0:
-        raise ValueError("hourly_rate must be positive")
+        raise ValueError("Часовая ставка должна быть больше нуля")
     if not overtime_hours_by_day or any(h <= 0 for h in overtime_hours_by_day):
-        raise ValueError("overtime_hours_by_day must list positive hours")
+        raise ValueError("Укажите сверхурочные часы по дням, каждое число больше нуля")
     if overtime_hours_before < 0:
-        raise ValueError("overtime_hours_before must not be negative")
+        raise ValueError("Сверхурочных часов до этих дней не может быть меньше нуля")
     rate = _dec(hourly_rate)
     year_hours = _dec(overtime_hours_before)
     total = Decimal(0)

@@ -40,6 +40,20 @@ def test_search_puts_named_article_first(client):
     assert len(results) == 3
 
 
+def test_highlights_follow_the_terms_the_search_used(client):
+    # "ночью" is rewritten to the Code's "в ночное время", so that is what gets marked.
+    body = client.post("/api/search", json={"query": "Могут ли заставить работать ночью?", "top_k": 3}).json()
+    marked = set()
+    for result in body["results"]:
+        assert len(result["highlights"]) == len(result["passages"])
+        for passage, spans in zip(result["passages"], result["highlights"], strict=True):
+            marked.update(passage[start:end].lower() for start, end in spans)
+    assert "ночное" in marked
+    article = client.get("/api/articles/96", params={"q": "работа ночью"}).json()
+    assert any(article["highlights"]) and len(article["highlights"]) == len(article["paragraphs"])
+    assert not any(client.get("/api/articles/96").json()["highlights"])
+
+
 def test_search_validates_input(client):
     assert client.post("/api/search", json={"query": "x"}).status_code == 422
     assert client.post("/api/search", json={"query": "отпуск", "top_k": 50}).status_code == 422

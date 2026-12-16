@@ -83,7 +83,7 @@
 
   <form class="ask" id="ask-form">
     <input id="q" name="q" maxlength="1000" autocomplete="off" required
-           placeholder="Например: за сколько дней предупреждать об увольнении?">
+           placeholder="Например: что положено при сокращении?">
     <button id="ask-btn" type="submit">Найти</button>
   </form>
   <div class="chips" id="chips"></div>
@@ -106,9 +106,9 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const EXAMPLES = [
-  "За сколько дней предупреждать об увольнении?",
-  "Сколько дней отпуска положено в году?",
-  "Как оплачивается переработка?",
+  "Что положено при сокращении?",
+  "Можно ли разделить отпуск на части?",
+  "Могут ли заставить работать ночью?",
   "Можно ли уволить беременную?",
   "Что будет работодателю за задержку зарплаты?",
   "Сколько длится испытательный срок?",
@@ -128,32 +128,32 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-// Highlight words that start like the words of the question (a rough stand-in for stemming).
-function stems(query) {
-  return [...new Set((query.toLowerCase().replace(/ё/g, "е").match(/[а-яa-z0-9]{4,}/g) || [])
-    .map((w) => w.slice(0, Math.max(4, Math.min(6, w.length - 2)))))];
-}
-function highlight(text, prefixes) {
-  const parts = text.split(/([А-Яа-яЁёA-Za-z0-9]+)/);
-  return parts.map((part) => {
-    const low = part.toLowerCase().replace(/ё/g, "е");
-    return prefixes.some((p) => low.startsWith(p)) ? el("mark", {}, part) : part;
-  });
+// Marks the words the search matched: the server sends their character spans,
+// so the marks follow the same stems and Code terms the search used.
+function marked(text, spans = []) {
+  const parts = [];
+  let pos = 0;
+  for (const [start, end] of spans) {
+    parts.push(text.slice(pos, start), el("mark", {}, text.slice(start, end)));
+    pos = end;
+  }
+  parts.push(text.slice(pos));
+  return parts;
 }
 
-function articleCard(a, prefixes) {
+function articleCard(a, question) {
   const full = el("div", { class: "full" });
   const toggle = el("button", { class: "linklike", type: "button", onclick: async () => {
     if (full.childElementCount) { full.replaceChildren(); toggle.textContent = "Весь текст статьи"; return; }
-    const res = await fetch(`/api/articles/${encodeURIComponent(a.number)}`);
+    const res = await fetch(`/api/articles/${encodeURIComponent(a.number)}?q=${encodeURIComponent(question)}`);
     const body = await res.json();
-    full.replaceChildren(...body.paragraphs.map((p) => el("p", {}, highlight(p, prefixes))));
+    full.replaceChildren(...body.paragraphs.map((p, i) => el("p", {}, marked(p, body.highlights[i]))));
     toggle.textContent = "Свернуть";
   } }, "Весь текст статьи");
   return el("div", { class: "card" },
     el("h3", {}, `Статья ${a.number}. ${a.title}`),
     el("div", { class: "meta" }, a.matched_by === "reference" ? `${a.chapter} · статья названа в вопросе` : a.chapter),
-    a.passages.map((p) => el("p", {}, highlight(p, prefixes))),
+    a.passages.map((p, i) => el("p", {}, marked(p, a.highlights[i]))),
     full,
     el("div", { class: "links" }, toggle, el("a", { href: a.url, target: "_blank", rel: "noopener" }, "Источник")),
   );
@@ -173,6 +173,7 @@ function answerCard(body) {
 
 async function ask(question) {
   $("q").value = question;
+  history.replaceState(null, "", `?q=${encodeURIComponent(question)}`);
   $("ask-btn").disabled = true;
   $("status").textContent = "Ищу…";
   $("results").replaceChildren();
@@ -182,10 +183,9 @@ async function ask(question) {
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail && body.detail[0] ? body.detail[0].msg : body.detail || res.statusText);
-    const prefixes = stems(question);
     const cards = [];
     if (body.mode === "claude") cards.push(answerCard(body));
-    if (body.articles.length) cards.push(...body.articles.map((a) => articleCard(a, prefixes)));
+    if (body.articles.length) cards.push(...body.articles.map((a) => articleCard(a, question)));
     $("status").textContent = body.articles.length
       ? (body.note || "Найденные статьи:")
       : "Ничего не нашлось. Попробуйте сформулировать иначе.";
@@ -257,6 +257,9 @@ $("tabs").append(...CALCS.map((c) => {
   return tab;
 }));
 showCalc(CALCS[0]);
+
+const initial = new URLSearchParams(location.search).get("q");
+if (initial) ask(initial);
 </script>
 </body>
 </html>
