@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/artashes1992/tk-rf-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/artashes1992/tk-rf-rag/actions/workflows/ci.yml)
 
-**Live demo: https://tk-rf-rag.vercel.app** · [API docs](https://tk-rf-rag.vercel.app/api/docs) · [По-русски](#по-русски)
+**Live: https://tk-rf-rag.vercel.app** · [API docs](https://tk-rf-rag.vercel.app/api/docs) · [По-русски](#по-русски)
 
 Ask a work question the way people ask it ("Могут ли заставить работать ночью?") and get the
 articles of the Russian Labor Code (Трудовой кодекс РФ) that answer it, with the paragraphs
@@ -12,7 +12,7 @@ against the text of the law.
 
 ![Search results for «Что положено при сокращении?»](docs/screenshot.png)
 
-The public demo runs in **search mode**: no API key is set on the deployment, so it shows what
+The public site runs in **search mode**: no API key is set on the deployment, so it shows what
 the retriever found and costs nothing to run. The Claude mode is the same code with
 `ANTHROPIC_API_KEY` set (see [Claude mode](#claude-mode)).
 
@@ -37,7 +37,7 @@ question ──► rewrite rules ──► tokens + Snowball stems ──► BM2
          ──► articles named in the question go first ──► top articles + best paragraphs
                                                            + spans of the matched words
                                      │
-             no API key ─────────────┴──► search results (the public demo)
+             no API key ─────────────┴──► search results (the public site)
              ANTHROPIC_API_KEY ──────────► Claude agent: search_labor_code, get_article,
                                            3 calculators ──► JSON answer with quotes
                                            ──► each quote checked against its article
@@ -97,7 +97,7 @@ misses («за свой счет» → «без сохранения зараб�
 writes them). The eval keeps them apart, so their effect is measured separately.
 
 **A hand-written tool loop on the Messages API**, not the SDK tool runner or Managed Agents.
-The demo has to run without paid services on its own hosting, the loop keeps a full trace of
+The public site runs without paid services on its own hosting, the loop keeps a full trace of
 tool calls with a hard cap of 8 iterations, and it runs in tests against a fake client with no
 network.
 
@@ -203,13 +203,13 @@ README. MIT license.
 
 ## По-русски
 
-**Демо: https://tk-rf-rag.vercel.app**
+**Сайт: https://tk-rf-rag.vercel.app**
 
 Сервис ищет ответ на трудовой вопрос в Трудовом кодексе РФ (редакция от 25.05.2026, 540
 статей). Вопрос можно задать обычными словами: «могут ли заставить работать ночью?», «что
 положено при сокращении?». Сервис показывает статьи, нужные абзацы и подсвечивает совпавшие
 слова. Если задан ключ Anthropic API, отвечает агент на Claude. Он ищет и читает статьи через
-инструменты, а каждую цитату в его ответе программа сверяет с текстом закона. Публичное демо
+инструменты, а каждую цитату в его ответе программа сверяет с текстом закона. Публичный сайт
 работает без ключа, в режиме поиска.
 
 - Поиск: BM25 по основам слов (Snowball). Заголовок статьи весит ×3. Бытовые слова переводятся

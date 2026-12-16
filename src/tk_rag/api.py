@@ -1,4 +1,4 @@
-"""HTTP API and the demo page.
+"""HTTP API and the web page.
 
 Without ANTHROPIC_API_KEY the service runs in search mode: it finds the
 articles and shows the matching paragraphs, no text is generated. With a key,
@@ -166,7 +166,7 @@ def ask(body: AskRequest, request: Request) -> dict:
             "mode": "search",
             "answer": None,
             "articles": found,
-            "note": "Демо работает без языковой модели: показаны найденные статьи и абзацы.",
+            "note": "Режим поиска: показаны найденные статьи и абзацы, без ответа языковой модели.",
         }
     if not ask_limiter.allow(client_key(request)):
         raise HTTPException(429, "Слишком много вопросов, попробуйте через час.")
