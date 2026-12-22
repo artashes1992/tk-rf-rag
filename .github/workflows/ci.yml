@@ -20,3 +20,49 @@ jobs:
       - run: pytest -q
       - name: Retrieval eval (no API key needed)
         run: python eval/run_retrieval_eval.py --min-hit5 0.80
+
+  hybrid:
+    runs-on: ubuntu-latest
+    env:
+      TK_RAG_TEST_MODEL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Cache the embedding model and the paragraph vectors
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface/hub/models--intfloat--multilingual-e5-small
+            ~/.cache/tk-rag
+          key: vectors-${{ hashFiles('src/tk_rag/embeddings.py', 'src/tk_rag/hybrid.py', 'src/tk_rag/data/labor_code.jsonl') }}
+      - run: pip install -e ".[dev,vector]"
+      - run: pytest -q
+      - name: Retrieval eval with embeddings and the hybrid
+        run: python eval/run_retrieval_eval.py --hybrid --min-hit5 0.90
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the app with Qdrant
+        run: docker compose up --build --detach --wait --wait-timeout 300
+      - name: Health, search and MCP answer
+        run: |
+          curl -fsS localhost:8000/api/health | tee health.json
+          grep -q '"retrieval":"hybrid"' health.json
+          grep -q '"vectors":"qdrant"' health.json
+          curl -fsS localhost:8000/api/search -H 'Content-Type: application/json' \
+            -d '{"query": "Могут ли заставить работать ночью?", "top_k": 3}' | tee search.json
+          grep -q '"matched_by":"hybrid"' search.json
+          curl -fsS localhost:8000/mcp -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-06-18' \
+            -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}' | tee tools.json
+          grep -q '"search_labor_code"' tools.json
+      - name: Logs and image size
+        if: always()
+        run: |
+          docker compose logs
+          docker image ls

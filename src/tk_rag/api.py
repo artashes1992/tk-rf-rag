@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import os
-import threading
 import time
 from collections import defaultdict, deque
 from collections.abc import Collection
@@ -20,10 +19,12 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
 from . import __version__, calculators
-from .corpus import Corpus
-from .retrieval import Hit, Retriever, term_spans
+from .index import get_retriever, retrieval_mode
+from .mcp_server import MCP_PATH, HTTPEndpoint
+from .retrieval import Hit, term_spans
 from .tools import DelayInput, OvertimeInput, VacationInput
 
 log = logging.getLogger("tk_rag.api")
@@ -36,20 +37,8 @@ app = FastAPI(
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
 )
-
-
-_build_lock = threading.Lock()
-
-
-@lru_cache(maxsize=1)
-def _build_retriever() -> Retriever:
-    return Retriever(Corpus.load())
-
-
-def get_retriever() -> Retriever:
-    # The page sends its first requests in parallel; the index is built once.
-    with _build_lock:
-        return _build_retriever()
+# The same search and calculators for MCP clients, over Streamable HTTP (see mcp_server.py).
+app.router.routes.append(Route(MCP_PATH, HTTPEndpoint(), methods=["GET", "POST", "DELETE"]))
 
 
 @lru_cache(maxsize=1)
@@ -117,12 +106,17 @@ def client_key(request: Request) -> str:
 
 @app.get("/api/health")
 def health() -> dict:
-    corpus = get_retriever().corpus
+    retriever = get_retriever()
+    corpus = retriever.corpus
+    store = getattr(retriever, "store", None)  # hybrid mode: "numpy" or "qdrant"
     return {
         "status": "ok",
         "articles": len(corpus),
         "edition": corpus.edition,
         "mode": "claude" if llm_enabled() else "search",
+        "retrieval": retrieval_mode(),
+        "vectors": store.name if store else None,
+        "mcp": MCP_PATH,
         "version": __version__,
     }
 

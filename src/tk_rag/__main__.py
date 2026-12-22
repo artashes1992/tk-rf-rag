@@ -6,8 +6,7 @@ import argparse
 import os
 import sys
 
-from .corpus import Corpus
-from .retrieval import Retriever
+from .index import get_retriever
 
 
 def main() -> int:
@@ -19,7 +18,7 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    retriever = Retriever(Corpus.load())
+    retriever = get_retriever()  # TK_RAG_RETRIEVAL=hybrid for the hybrid search
     if args.search or not os.environ.get("ANTHROPIC_API_KEY"):
         for hit in retriever.search(args.question, top_k=args.k):
             print(f"\n{hit.article.heading}\n  {hit.article.chapter}")

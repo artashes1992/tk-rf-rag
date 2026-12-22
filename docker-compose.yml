@@ -1,0 +1,21 @@
+# Hybrid search with the paragraph vectors in Qdrant: docker compose up --build, then
+# http://localhost:8000 (the page), /api/docs (the API) and /mcp (the MCP endpoint).
+# With ANTHROPIC_API_KEY in the environment the page also answers through Claude.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      - qdrant
+
+volumes:
+  qdrant-data:

@@ -5,6 +5,8 @@ Code. A question counts as found at k if any expected article is in the top k.
 Prints hit@1, hit@3, hit@5 and MRR@10 for four retriever setups, so the effect
 of each step is visible. The last one adds the rewrite rules written from the
 dev misses of the first run (REWRITES and QUESTION_WORDS_RE in retrieval.py).
+With --hybrid (needs `pip install -e ".[vector]"`) two more rows: embeddings
+alone and the hybrid of the last BM25 setup and embeddings (hybrid.py).
 
 The questions come in three splits:
   dev      ids 1-83, odd. Retrieval changes are tuned on its misses only.
@@ -12,6 +14,9 @@ The questions come in three splits:
            The first run printed its misses once; nothing was tuned on them.
   holdout  ids 85-128. Written after that first run and before any tuning,
            and not run until tuning was done.
+
+The embedding model and the hybrid setup were chosen on dev only, then test
+and holdout were run once.
 """
 
 from __future__ import annotations
@@ -32,6 +37,8 @@ SETUPS = {
     "+ правила по промахам dev": {"expand": True, "rewrite": True, "title_weight": 3},
 }
 FINAL = "+ правила по промахам dev"
+DENSE = "Векторы (e5-small), без BM25"
+HYBRID = "Гибрид: BM25 + векторы, RRF"
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -81,6 +88,7 @@ def main() -> int:
         "--min-hit5", type=float, help="fail if the final setup scores lower on all questions"
     )
     parser.add_argument("--misses", action="store_true", help="list dev questions not in the top 3")
+    parser.add_argument("--hybrid", action="store_true", help="add embeddings and the hybrid; it is final")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -89,6 +97,13 @@ def main() -> int:
     questions = load_questions(args.questions)
     print(f"{len(questions)} вопросов, {len(corpus)} статей (редакция от {corpus.edition})")
     retrievers = {name: Retriever(corpus, **options) for name, options in SETUPS.items()}
+    final = FINAL
+    if args.hybrid:
+        from tk_rag.hybrid import HybridRetriever
+
+        retrievers[DENSE] = HybridRetriever(corpus, lexical=False)
+        retrievers[HYBRID] = HybridRetriever(corpus, embedder=retrievers[DENSE].embedder)
+        final = HYBRID
     for split in args.split or dict.fromkeys(q["split"] for q in questions):
         print_table(split, [q for q in questions if q["split"] == split], retrievers)
     if not args.split:
@@ -96,12 +111,12 @@ def main() -> int:
 
     if args.misses:
         # Only dev misses are listed: reading test or holdout misses would leak them into tuning.
-        _, misses = evaluate(retrievers[FINAL], [q for q in questions if q["split"] == "dev"])
+        _, misses = evaluate(retrievers[final], [q for q in questions if q["split"] == "dev"])
         print("\nНе в топ-3 (dev):")
         for m in misses:
             print(f"  [{m['rank']}] {m['question']}  ожидалось {m['expected']}, топ-3 {m['top3']}")
     if args.min_hit5 is not None:
-        metrics, _ = evaluate(retrievers[FINAL], questions)
+        metrics, _ = evaluate(retrievers[final], questions)
         if metrics["hit@5"] < args.min_hit5:
             print(f"\nhit@5 {metrics['hit@5']:.2f} < {args.min_hit5}", file=sys.stderr)
             return 1

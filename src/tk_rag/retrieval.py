@@ -87,7 +87,7 @@ class Hit:
     article: Article
     score: float
     passages: list[str] = field(default_factory=list)
-    matched_by: str = "bm25"  # "reference" when the question names the article
+    matched_by: str = "bm25"  # "hybrid" in hybrid mode, "reference" when the question names the article
 
 
 def article_refs(question: str) -> list[str]:
@@ -130,6 +130,8 @@ def expand_query(question: str, expand: bool = True, rewrite: bool = True) -> Co
 
 
 class Retriever:
+    method = "bm25"  # what Hit.matched_by says for ranked results
+
     def __init__(
         self, corpus: Corpus, expand: bool = True, rewrite: bool = True, title_weight: int = TITLE_WEIGHT
     ) -> None:
@@ -145,33 +147,40 @@ class Retriever:
         """Stems the question is searched by, with their weights."""
         return expand_query(question, self.expand, self.rewrite)
 
-    def search(self, question: str, top_k: int = 5, passages: int = 2) -> list[Hit]:
+    def reference_hits(self, question: str, passages: int) -> list[Hit]:
+        """Articles the question names ("ст. 81"), in the order named."""
         hits: list[Hit] = []
-        seen: set[str] = set()
         for number in article_refs(question):
             article = self.corpus.get(number)
-            if article and article.number not in seen:
-                seen.add(article.number)
+            if article and all(h.article.number != article.number for h in hits):
                 hits.append(Hit(article, float("inf"), article.paragraphs[:passages], "reference"))
+        return hits
 
+    def search(self, question: str, top_k: int = 5, passages: int = 2) -> list[Hit]:
+        hits = self.reference_hits(question, passages)
+        seen = {h.article.number for h in hits}
         query = self.query_terms(question)
         for index, score in self.bm25.top(query, top_k + len(seen)):
             article = self.articles[index]
             if article.number in seen:
                 continue
             seen.add(article.number)
-            hits.append(Hit(article, round(score, 3), self.best_passages(article, query, passages)))
+            hits.append(
+                Hit(article, round(score, 3), self.best_passages(article, query, passages), self.method)
+            )
         return hits[:top_k]
+
+    def paragraph_scores(self, article: Article, query: Counter[str]) -> list[float]:
+        """For each paragraph, the summed weight and idf of the query terms it contains."""
+        return [
+            sum(w * self.bm25.idf.get(t, 0.0) for t, w in query.items() if t in tokens)
+            for tokens in (set(tokenize(paragraph)) for paragraph in article.paragraphs)
+        ]
 
     def best_passages(self, article: Article, query: Counter[str], limit: int) -> list[str]:
         paragraphs = article.paragraphs
-        scored = []
-        for position, paragraph in enumerate(paragraphs):
-            tokens = set(tokenize(paragraph))
-            score = sum(w * self.bm25.idf.get(t, 0.0) for t, w in query.items() if t in tokens)
-            if score > 0:
-                scored.append((score, position))
-        best = sorted(scored, reverse=True)[:limit]
+        scores = self.paragraph_scores(article, query)
+        best = sorted(((s, position) for position, s in enumerate(scores) if s > 0), reverse=True)[:limit]
         if not best:
             return paragraphs[:limit]
         return [paragraphs[position] for _, position in sorted(best, key=lambda pair: pair[1])]

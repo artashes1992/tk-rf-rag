@@ -4,14 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tk-rag"
-version = "0.1.0"
-description = "Search and Claude-powered answers over the Russian Labor Code, with every quote checked against the text"
+version = "0.2.0"
+description = "Search and Claude-powered answers over the Russian Labor Code, with every quote checked against the text; also an MCP server"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
   "anthropic>=2.22,<3",
   "fastapi>=0.115",
+  "mcp>=2.4,<3",
   "pydantic>=2.7",
   "snowballstemmer>=2.2",
   "uvicorn>=0.30",
@@ -19,6 +20,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["httpx2", "pytest>=8", "ruff>=0.6"]
+# Hybrid search (TK_RAG_RETRIEVAL=hybrid): the embedding model on ONNX Runtime, vectors in numpy or Qdrant.
+vector = ["huggingface_hub>=0.30", "numpy>=1.26", "onnxruntime>=1.20", "qdrant-client>=1.12", "tokenizers>=1.0"]
+
+[project.scripts]
+tk-rag-mcp = "tk_rag.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
