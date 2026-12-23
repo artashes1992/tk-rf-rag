@@ -5,11 +5,13 @@ from fastapi.testclient import TestClient
 
 from tk_rag import api
 from tk_rag.agent import AgentAnswer, Citation
+from tk_rag.local_agent import LLMError
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TK_RAG_LLM", raising=False)
     monkeypatch.setattr(api, "ask_limiter", api._RateLimiter(100))
     return TestClient(api.app)
 
@@ -88,6 +90,23 @@ def test_ask_falls_back_to_search_when_api_fails(client, monkeypatch):
     body = client.post("/api/ask", json={"question": "За сколько предупреждать?"}).json()
     assert body["mode"] == "search" and body["articles"]
     assert "APIConnectionError" in body["note"]
+
+
+def test_ask_with_local_model_uses_agent(client, monkeypatch):
+    monkeypatch.setenv("TK_RAG_LLM", "openai")
+    monkeypatch.setattr(api, "get_agent", lambda: FakeAgent())
+    assert client.get("/api/health").json()["mode"] == "local"
+    body = client.post("/api/ask", json={"question": "За сколько предупреждать?"}).json()
+    assert body["mode"] == "local"
+    assert body["citations"][0]["status"] == "verified"
+
+
+def test_ask_falls_back_to_search_when_local_server_is_down(client, monkeypatch):
+    monkeypatch.setenv("TK_RAG_LLM", "openai")
+    monkeypatch.setattr(api, "get_agent", lambda: FakeAgent(LLMError("URLError: connection refused")))
+    body = client.post("/api/ask", json={"question": "За сколько предупреждать?"}).json()
+    assert body["mode"] == "search" and body["articles"]
+    assert "LLMError" in body["note"]
 
 
 def test_ask_is_rate_limited_per_client(client, monkeypatch):

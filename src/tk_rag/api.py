@@ -1,8 +1,9 @@
 """HTTP API and the web page.
 
-Without ANTHROPIC_API_KEY the service runs in search mode: it finds the
-articles and shows the matching paragraphs, no text is generated. With a key,
-/api/ask answers through the Claude agent and checks every quote.
+Without a model the service runs in search mode: it finds the articles and
+shows the matching paragraphs, no text is generated. With ANTHROPIC_API_KEY,
+/api/ask answers through the Claude agent; with TK_RAG_LLM=openai, through a
+local model on an OpenAI-compatible server. Every quote is checked either way.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 
 from . import __version__, calculators
+from .agent import llm_mode, make_agent
 from .index import get_retriever, retrieval_mode
+from .local_agent import LLMError
 from .mcp_server import MCP_PATH, HTTPEndpoint
 from .retrieval import Hit, term_spans
 from .tools import DelayInput, OvertimeInput, VacationInput
@@ -43,13 +46,11 @@ app.router.routes.append(Route(MCP_PATH, HTTPEndpoint(), methods=["GET", "POST",
 
 @lru_cache(maxsize=1)
 def get_agent():
-    from .agent import LaborCodeAgent
-
-    return LaborCodeAgent(get_retriever())
+    return make_agent(get_retriever())
 
 
 def llm_enabled() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return llm_mode() is not None
 
 
 class SearchRequest(BaseModel):
@@ -113,7 +114,7 @@ def health() -> dict:
         "status": "ok",
         "articles": len(corpus),
         "edition": corpus.edition,
-        "mode": "claude" if llm_enabled() else "search",
+        "mode": llm_mode() or "search",
         "retrieval": retrieval_mode(),
         "vectors": store.name if store else None,
         "mcp": MCP_PATH,
@@ -169,8 +170,8 @@ def ask(body: AskRequest, request: Request) -> dict:
 
     try:
         result = get_agent().ask(body.question)
-    except anthropic.APIError as exc:
-        log.exception("Claude API error")
+    except (anthropic.APIError, LLMError) as exc:
+        log.exception("Model API error")
         return {
             "mode": "search",
             "answer": None,
@@ -178,7 +179,7 @@ def ask(body: AskRequest, request: Request) -> dict:
             "note": f"Модель сейчас недоступна ({type(exc).__name__}), показаны найденные статьи.",
         }
     return {
-        "mode": "claude",
+        "mode": llm_mode(),
         "answer": result.answer,
         "answered_from_code": result.answered_from_code,
         "citations": [asdict(c) for c in result.citations],

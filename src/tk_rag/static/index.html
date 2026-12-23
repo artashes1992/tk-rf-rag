@@ -184,7 +184,7 @@ async function ask(question) {
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail && body.detail[0] ? body.detail[0].msg : body.detail || res.statusText);
     const cards = [];
-    if (body.mode === "claude") cards.push(answerCard(body));
+    if (body.mode === "claude" || body.mode === "local") cards.push(answerCard(body));
     if (body.articles.length) cards.push(...body.articles.map((a) => articleCard(a, question)));
     $("status").textContent = body.articles.length
       ? (body.note || "Найденные статьи:")
@@ -201,7 +201,8 @@ $("ask-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("q")
 $("chips").append(...EXAMPLES.map((q) => el("button", { class: "chip", type: "button", onclick: () => ask(q) }, q)));
 
 fetch("/api/health").then((r) => r.json()).then((h) => {
-  const mode = h.mode === "claude" ? "ответы Claude с проверкой цитат" : "поиск по статьям, без генерации текста";
+  const mode = h.mode === "claude" ? "ответы Claude с проверкой цитат"
+    : h.mode === "local" ? "ответы локальной модели с проверкой цитат" : "поиск по статьям, без генерации текста";
   $("sub").textContent = `Спросите обычными словами, сервис найдёт статьи и абзацы, где об этом сказано. ` +
     `Редакция от ${h.edition}, ${h.articles} статей. Режим: ${mode}.`;
   $("edition").textContent = `КонсультантПлюс, редакция от ${h.edition}`;

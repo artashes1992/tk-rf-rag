@@ -9,15 +9,19 @@ articles of the Russian Labor Code (Трудовой кодекс РФ) that ans
 that matter and the matched words marked. Search is hybrid: BM25 over word stems plus
 multilingual embeddings of every paragraph, fused by rank. With an Anthropic API key, a Claude
 agent reads those articles through tools and answers in plain language, and every quote in its
-answer is checked against the text of the law. The same tools are served over MCP, so Claude
-Code or any other MCP client can call them.
+answer is checked against the text of the law. The same agent runs on a local model through
+Ollama or any OpenAI-compatible server, and has its own answer eval: on 86 unseen questions
+qwen3.5:9b quoted an expected article word for word in 78% of answers and never named an
+article that is not in the Code. The same tools are served over MCP, so Claude Code or any
+other MCP client can call them.
 
 ![Search results for «Что положено при сокращении?»](docs/screenshot.png)
 
 The public site runs in **search mode** with BM25: no API key is set on the deployment, so it
 shows what the retriever found and costs nothing to run, and the embedding model is not shipped
 to the serverless function. The hybrid search runs from the [Docker image](#docker) or locally.
-The Claude mode is the same code with `ANTHROPIC_API_KEY` set (see [Claude mode](#claude-mode)).
+The Claude mode is the same code with `ANTHROPIC_API_KEY` set (see [Claude mode](#claude-mode)),
+and the local model mode with `TK_RAG_LLM=openai` (see [Local model](#local-model)).
 
 ## What is inside
 
@@ -36,6 +40,8 @@ The Claude mode is the same code with `ANTHROPIC_API_KEY` set (see [Claude mode]
   schemas, over stdio (`tk-rag-mcp`) and Streamable HTTP at `/mcp`, live on the public site.
 - **Claude agent**: a manual tool loop on the Messages API with five strict tools (search,
   open an article, three calculators), a JSON-schema answer, and a check of every citation.
+- **Local model agent**: the same prompt, tools and checks over any OpenAI-compatible server
+  (Ollama by default) with a stricter answer schema, and an answer eval on 86 unseen questions.
 - **Calculators** for the three formulas the Code spells out in numbers: compensation for late
   pay (art. 236), vacation pay (art. 139), overtime pay (art. 152).
 - **Retrieval eval**: 128 questions with dev / test / holdout splits; CI runs it for BM25 and for
@@ -58,6 +64,7 @@ question ──┬─► rewrite rules, lay words → Code terms ──► BM25 
        ANTHROPIC_API_KEY ───────────┼──► Claude agent: search_labor_code, get_article,
                                     │    3 calculators ──► JSON answer with quotes
                                     │    ──► each quote checked against its article
+       TK_RAG_LLM=openai ───────────┼──► the same agent on a local model (Ollama)
        MCP client (stdio or /mcp) ──┴──► the same five tools, without the agent
 ```
 
@@ -290,8 +297,68 @@ run. `refusal` and `max_tokens` stop reasons end the loop with a clear message. 
 call fails, `/api/ask` falls back to search results.
 
 The agent is covered by offline tests with a fake client (the tool loop, citation checks, tool
-errors, refusal, the iteration cap, fallbacks). This repo makes no claims about answer quality
-with the live model; the eval above measures retrieval only.
+errors, refusal, the iteration cap, fallbacks). No answer eval has been run with Claude, so this
+repo makes no claims about Claude's answer quality; the answer eval in the next section is for
+the local model.
+
+## Local model
+
+The same agent runs on a local model through any server with an OpenAI-compatible
+`/v1/chat/completions` (Ollama, vLLM, llama.cpp server): no API key, and the question does not
+leave the machine.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TK_RAG_LLM` | not set | `openai` turns the local agent on, ahead of `ANTHROPIC_API_KEY` |
+| `OPENAI_BASE_URL` | `http://127.0.0.1:11434/v1` | the server, Ollama by default |
+| `OPENAI_MODEL` | `qwen3.5:9b` | model name on the server |
+| `OPENAI_API_KEY` | not set | sent as a Bearer token if the server needs one |
+| `OPENAI_REASONING_EFFORT` | not set | `reasoning_effort` of the request; the eval ran with `none` |
+
+It shares the system prompt, the five tools, the answer schema and every check with the Claude
+agent. Two things differ. With a JSON response format, models served by Ollama stopped calling
+tools and answered from memory, so the tool loop runs without a format, and the answer is asked
+for in one more request, with the JSON schema and no tools. And the schema is stricter: on dev
+questions the 9B model wrote explanations into the article field and left quotes empty, so the
+article number has a pattern and a quote needs at least 20 characters, which Ollama enforces
+while sampling. The HTTP call is plain `urllib`, with no SDK. If the server is down,
+`/api/ask` falls back to search results. Offline tests with a fake server cover the loop, tool
+errors, the checks, the limits and the fallback.
+
+```bash
+ollama pull qwen3.5:9b
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+TK_RAG_LLM=openai OPENAI_REASONING_EFFORT=none TK_RAG_RETRIEVAL=hybrid uvicorn tk_rag.api:app
+TK_RAG_LLM=openai OPENAI_REASONING_EFFORT=none TK_RAG_RETRIEVAL=hybrid \
+  python eval/run_agent_eval.py --split test --split holdout --out eval/agent-results-qwen9b.jsonl
+```
+
+### Answer quality with qwen3.5:9b
+
+The answer eval runs the agent on the questions of the retrieval eval: qwen3.5:9b (Q4_K_M) on
+Ollama 0.40.25, a laptop RTX 4060 with 8 GB, context 16384, `reasoning_effort=none`, hybrid
+search. The answer schema and the mode were chosen on 10 dev questions; test and holdout
+(86 questions) ran once with the final setup, and nothing was changed after their results.
+Full report with every miss: [eval/agent-report-qwen9b.md](eval/agent-report-qwen9b.md);
+every answer: [eval/agent-results-qwen9b.jsonl](eval/agent-results-qwen9b.jsonl).
+
+| Test + holdout, 86 questions | |
+|---|---|
+| an expected article is quoted, and the quote is found word for word in it | 67 (78%) |
+| an expected article is quoted or named | 78 (91%) |
+| the answer passed every check, no warnings | 63 (73%) |
+| quotes found word for word in their articles | 133 of 166 (80%) |
+| quotes from articles that do not exist | 0 |
+| articles named that are not in the Code | 0 |
+| articles named in the answer but not opened | 8 |
+| answered that the Code has no answer | 5 |
+| time per question, median / p95 | 23.0 s / 33.2 s |
+| tokens per question on average, input / output | 8576 / 570 |
+
+The expected articles come from the retrieval eval, and sometimes another article answers the
+question too, so the first line is a lower bound. Of the 19 misses, 10 quote the right article
+but not word for word, and the citation check flags those quotes; 8 cite other articles; 1
+names the right article with no quote.
 
 ## API
 
@@ -300,7 +367,7 @@ with the live model; the eval above measures retrieval only.
 | GET | `/api/health` | corpus size, edition, mode, retrieval, vector store |
 | POST | `/api/search` | `{"query": "...", "top_k": 5}` → articles, best paragraphs, highlight spans |
 | GET | `/api/articles/{number}?q=...` | full article; with `q`, the words that question matches are marked |
-| POST | `/api/ask` | `{"question": "..."}` → Claude answer with checked quotes, or search results |
+| POST | `/api/ask` | `{"question": "..."}` → answer of Claude or a local model with checked quotes, or search results |
 | POST | `/api/calc/salary-delay` | art. 236 |
 | POST | `/api/calc/vacation-pay` | art. 139 |
 | POST | `/api/calc/overtime` | art. 152 |
@@ -355,6 +422,9 @@ lock, the stemmer call is locked too, and a test hammers it from 8 threads.
   Claude Code and checked against the text of the Code. It is a regression test for this
   retriever, not an independent benchmark; on 42 dev questions a gap of one or two questions is
   noise.
+- The answer eval covers one local model on one machine and is scored automatically against the
+  expected articles and the text of the Code; whether an answer is legally right beyond its
+  citations is not scored.
 - The rate limit lives in memory of one instance and keys on the first `X-Forwarded-For`
   address, which Vercel sets itself; behind another proxy, check that header.
 
@@ -369,8 +439,9 @@ README. MIT license.
 статей). Вопрос можно задать обычными словами: «могут ли заставить работать ночью?», «что
 положено при сокращении?». Сервис показывает статьи, нужные абзацы и подсвечивает совпавшие
 слова. Если задан ключ Anthropic API, отвечает агент на Claude. Он ищет и читает статьи через
-инструменты, а каждую цитату в его ответе программа сверяет с текстом закона. Публичный сайт
-работает без ключа, в режиме поиска BM25.
+инструменты, а каждую цитату в его ответе программа сверяет с текстом закона. Тот же агент
+работает и на локальной модели через Ollama. Публичный сайт работает без ключа, в режиме
+поиска BM25.
 
 - Поиск двух видов. BM25 по основам слов (Snowball): заголовок статьи весит ×3, бытовые слова
   переводятся в термины кодекса, номера статей из вопроса идут первыми. Гибридный поиск: тот же
@@ -379,6 +450,13 @@ README. MIT license.
   хранятся в Qdrant или в памяти (NumPy).
 - MCP-сервер: поиск, текст статьи и три калькулятора как инструменты MCP. Работает по stdio
   (`tk-rag-mcp`) и по HTTP на `/mcp`, в том числе на публичном сайте.
+- Локальная модель: тот же агент с теми же инструментами и проверками работает через Ollama или
+  любой сервер с OpenAI-совместимым API (`TK_RAG_LLM=openai`), без ключей, и вопрос не уходит с
+  компьютера. Оценка ответов на 86 вопросах, которые не участвовали в настройке (qwen3.5:9b на
+  ноутбучной RTX 4060): в 78% ответов модель процитировала ожидаемую статью, и цитата дословно
+  нашлась в её тексте; процитировала или назвала ожидаемую статью — в 91%. Статей, которых нет
+  в кодексе, модель не назвала ни разу. Медиана — 23 с на вопрос. Все промахи — в
+  [отчёте](eval/agent-report-qwen9b.md).
 - Docker: образ с моделью и векторами внутри и docker-compose с Qdrant. CI собирает образ и
   проверяет health, поиск и MCP.
 - Калькуляторы: компенсация за задержку зарплаты (ст. 236), отпускные (ст. 139 и п. 10
@@ -393,4 +471,6 @@ README. MIT license.
 
 Запуск: `pip install -e ".[dev]"`, затем `uvicorn tk_rag.api:app --reload`. Гибрид:
 `pip install -e ".[dev,vector]"` и `TK_RAG_RETRIEVAL=hybrid` или `docker compose up --build`.
-Тесты: `pytest`. Оценка: `python eval/run_retrieval_eval.py --hybrid`.
+Тесты: `pytest`. Оценка: `python eval/run_retrieval_eval.py --hybrid`. Локальная модель:
+`ollama pull qwen3.5:9b`, затем `TK_RAG_LLM=openai OPENAI_REASONING_EFFORT=none uvicorn
+tk_rag.api:app`; оценка ответов: `python eval/run_agent_eval.py --split test --split holdout`.

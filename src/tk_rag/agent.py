@@ -260,32 +260,57 @@ class LaborCodeAgent:
         )
 
     def _finish(self, text: str, grounded: set[str]) -> AgentAnswer:
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
-            return AgentAnswer(text.strip(), False, warnings=["Ответ пришёл не в формате JSON."])
+        return finish_answer(text, grounded, self.retriever.corpus)
 
-        corpus = self.retriever.corpus
-        citations = []
-        for item in data.get("citations", []):
-            article = corpus.get(item["article"])
-            if article is None:
-                citations.append(Citation(item["article"], item["quote"], "unknown_article"))
-                continue
-            status = "verified" if quote_in_text(item["quote"], article.text) else "quote_not_found"
-            citations.append(Citation(article.number, item["quote"], status, article.title, article.url))
 
-        warnings = []
-        for number in dict.fromkeys(labor_code_refs(data["answer"])):
-            article = corpus.get(number)
-            if article is None:
-                warnings.append(f"В ответе упомянута ст. {number}, такой статьи в ТК РФ нет.")
-            elif article.number not in grounded:
-                warnings.append(f"Ст. {number} упомянута в ответе, но модель не открывала её текст.")
-        bad = [c for c in citations if c.status != "verified"]
-        if bad:
-            warnings.append(f"Цитат, не найденных в тексте статей: {len(bad)}.")
-        return AgentAnswer(data["answer"], bool(data["answered_from_code"]), citations, warnings)
+def finish_answer(text: str, grounded: set[str], corpus: Any) -> AgentAnswer:
+    """Parse the JSON answer and check it: every quote against the text of its article and every
+    article named in the answer against the articles the model actually opened."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return AgentAnswer(text.strip(), False, warnings=["Ответ пришёл не в формате JSON."])
+    if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
+        return AgentAnswer(text.strip(), False, warnings=["Ответ пришёл не по схеме."])
+
+    citations = []
+    for item in data.get("citations") or []:
+        if not str(item.get("quote", "")).strip():
+            continue  # an empty quote claims nothing, so there is nothing to check
+        article = corpus.get(item["article"])
+        if article is None:
+            citations.append(Citation(item["article"], item["quote"], "unknown_article"))
+            continue
+        status = "verified" if quote_in_text(item["quote"], article.text) else "quote_not_found"
+        citations.append(Citation(article.number, item["quote"], status, article.title, article.url))
+
+    warnings = []
+    for number in dict.fromkeys(labor_code_refs(data["answer"])):
+        article = corpus.get(number)
+        if article is None:
+            warnings.append(f"В ответе упомянута ст. {number}, такой статьи в ТК РФ нет.")
+        elif article.number not in grounded:
+            warnings.append(f"Ст. {number} упомянута в ответе, но модель не открывала её текст.")
+    bad = [c for c in citations if c.status != "verified"]
+    if bad:
+        warnings.append(f"Цитат, не найденных в тексте статей: {len(bad)}.")
+    return AgentAnswer(data["answer"], bool(data.get("answered_from_code")), citations, warnings)
+
+
+def llm_mode() -> str | None:
+    """Who answers: "local" (TK_RAG_LLM=openai), "claude" (ANTHROPIC_API_KEY) or None (search only)."""
+    if os.environ.get("TK_RAG_LLM", "").strip().lower() == "openai":
+        return "local"
+    return "claude" if os.environ.get("ANTHROPIC_API_KEY") else None
+
+
+def make_agent(retriever: Retriever) -> Any:
+    """The agent for llm_mode(): the local model over an OpenAI-compatible API or Claude."""
+    if llm_mode() == "local":
+        from .local_agent import LocalModelAgent
+
+        return LocalModelAgent(retriever)
+    return LaborCodeAgent(retriever)
 
 
 def _add_usage(total: dict[str, int], usage: Any) -> None:
